@@ -2,12 +2,25 @@
 
 A free, open-source LINE bot that translates every message you send it. Powered by **Google Gemini 3.5 Flash-Lite** on Gemini's **free tier**, so you need no paid translation API and no credit card.
 
+**Get your own bot:** this isn't a shared bot you join. You deploy your own copy in about 10 minutes, with your own LINE channel and your own free Gemini key.
+
 ```
 You:  こんにちは、元気ですか？
 Bot:  Hello, how are you?
 ```
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/ayeminaung010/line-translate-bot&root-directory=apps/server&env=LINE_CHANNEL_ACCESS_TOKEN,LINE_CHANNEL_SECRET,GEMINI_API_KEY)
+
+---
+
+## Your keys stay yours
+
+Every person runs their **own copy** of this bot:
+
+- Your API keys live only in **your own** Vercel project, as environment variables.
+- Nobody else (including the author of this repo) ever sees them. There's no shared server and no database.
+- Your Gemini free quota is yours alone, so other people's usage can't use it up.
+- Never send API keys in a LINE chat or commit them to git.
 
 ---
 
@@ -45,7 +58,7 @@ Bot:  Hello, how are you?
 
 **Option A: One click (easiest)**
 
-1. Click the **Deploy with Vercel** button above.
+1. Click the **Deploy with Vercel** button above. Vercel copies this repo into **your** GitHub account and deploys it there.
 2. Paste in your three values: `LINE_CHANNEL_ACCESS_TOKEN`, `LINE_CHANNEL_SECRET` and `GEMINI_API_KEY`.
 3. Click **Deploy**. When it finishes, copy your site URL, such as `https://your-bot.vercel.app`.
 
