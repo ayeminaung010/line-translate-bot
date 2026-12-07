@@ -29,9 +29,9 @@ The application is built as a full-stack TypeScript project using:
 
 ## Features
 
-- ✅ **Real-time Translation**: Translates messages to English instantly
+- ✅ **Real-time Translation**: Translates messages to English (or any language you set) instantly
 - ✅ **LINE Integration**: Seamless integration with LINE messaging platform
-- ✅ **AI-Powered**: Uses Google Gemini 2.5 Flash model for accurate translations
+- ✅ **AI-Powered**: Uses Google Gemini 3.5 Flash-Lite on the free tier (no paid translation API)
 - ✅ **Type-Safe**: Full TypeScript implementation with tRPC for end-to-end type safety
 - ✅ **Webhook Handler**: Secure webhook validation using LINE's signature verification
 - ✅ **Monorepo Structure**: Scalable workspace setup using npm workspaces
@@ -88,7 +88,7 @@ line-translate-bot/
 - **Node.js** (v18 or higher)
 - **npm** (v11.4.2 or compatible)
 - **LINE Messaging Account** with channel credentials
-- **Google Cloud Account** with Gemini API enabled
+- **Google account** for a free Gemini API key from [Google AI Studio](https://aistudio.google.com/apikey)
 
 ### Step 1: Clone the Repository
 
@@ -107,7 +107,7 @@ This will install dependencies for all workspaces (root + apps).
 
 ### Step 3: Configure Environment Variables
 
-Create a `.env.local` file in the `apps/server/` directory with the following variables:
+Copy `apps/server/.env.example` to `apps/server/.env.local` and fill in:
 
 ```
 LINE_CHANNEL_ACCESS_TOKEN=your_line_channel_access_token
@@ -128,9 +128,7 @@ See [Environment Variables](#environment-variables) section for details.
 | `LINE_CHANNEL_ACCESS_TOKEN` | Line Messaging API access token | `jq1234567890abcdefg...` |
 | `LINE_CHANNEL_SECRET` | Line channel secret for webhook validation | `abcdef1234567890ghijk...` |
 | `GEMINI_API_KEY` | Google Gemini API key | `AIzaSyD...` |
-| `GEMINI_MODEL` *(optional)* | Gemini model identifier (defaults to `gemini-1.5-flash-latest`) | `gemini-1.5-pro-latest` |
-| `GOOGLE_TRANSLATE_API_KEY` *(optional)* | Google Cloud Translation API v2 key | `AIzaSyA...` |
-| `TRANSLATE_TARGET_LANGUAGE_CODE` *(optional)* | ISO 639-1 code for target language (defaults to `en`) | `ja` |
+| `GEMINI_MODEL` *(optional)* | Gemini model ID (defaults to `gemini-3.5-flash-lite`) | `gemini-3.5-flash` |
 | `TRANSLATE_TARGET_LANGUAGE_NAME` *(optional)* | Friendly name for target language (defaults to `English`) | `Japanese` |
 
 ### How to Obtain Credentials
@@ -230,9 +228,8 @@ Message sent to user
 - Sends translated text back via LINE API
 
 #### 3. **Translation Service**
-- Prefers Google Cloud Translation API v2 when a `GOOGLE_TRANSLATE_API_KEY` is configured
-- Falls back to Google Gemini with a translation prompt when no translation API key is available
-- Handles API responses, including daily limit errors, and returns friendly fallback messages
+- Calls Gemini (`gemini-3.5-flash-lite` by default) with a translator system instruction
+- Handles API responses, including free-tier quota errors (HTTP 429), and returns friendly fallback messages
 - Delivers translated text back to the LINE user
 
 #### 4. **tRPC Router** (`/routers/index.ts`)
@@ -267,8 +264,7 @@ Message sent to user
    - Gets the reply token for responding
 
 5. **Translation request**
-   - If `GOOGLE_TRANSLATE_API_KEY` is set, the bot calls Google Cloud Translation API v2
-   - Otherwise, it constructs a Gemini prompt: "Translate [text] to {target language name}"
+   - The bot sends the text to Gemini with a system instruction: "Translate into {target language name}"
 
 6. **API response**
    - Gemini API returns translated text
@@ -308,11 +304,7 @@ export const appRouter = router({
 
 #### 2. Modifying the translation language
 
-Edit `apps/server/src/app/line-webhook/route.ts`, in the `translateText` function:
-
-```typescript
-const targetLanguage = "Spanish"; // Change from "English"
-```
+Set the `TRANSLATE_TARGET_LANGUAGE_NAME` environment variable (for example `Spanish`) and restart or redeploy. No code change needed.
 
 #### 3. Adding custom message handling
 
@@ -340,7 +332,7 @@ const handleEvent = async (event: WebhookEvent): Promise<...> => {
 
 2. **Translation API failures**
    - Check `GEMINI_API_KEY` is valid and has quota
-   - Verify API is enabled in Google Cloud console
+   - Check your free-tier usage in Google AI Studio
    - Check network connectivity
 
 3. **View logs in development**
@@ -379,7 +371,7 @@ You'll need to expose your local server to the internet. Options:
 | Issue | Solution |
 |-------|----------|
 | "Invalid signature" errors | Verify `LINE_CHANNEL_SECRET` in `.env.local` |
-| Translation returns error message | Check `GEMINI_API_KEY` and API quota in Google Cloud |
+| Translation returns error message | Check `GEMINI_API_KEY` and your free-tier quota in Google AI Studio |
 | Bot not responding | Verify webhook URL is correct in LINE console |
 | Slow responses | Check Gemini API latency, consider caching translations |
 | TypeScript errors | Run `npm run check-types` to validate all types |
@@ -418,7 +410,7 @@ You'll need to expose your local server to the internet. Options:
 
 ## License
 
-Check the LICENSE file for details.
+MIT. See the [LICENSE](LICENSE) file.
 
 ---
 
@@ -431,4 +423,4 @@ For issues or questions:
 
 ---
 
-**Last Updated**: January 2026
+**Last Updated**: December 2026
