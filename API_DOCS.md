@@ -53,7 +53,7 @@ POST /line-webhook
 ```
 
 #### Description
-Receives webhook events from the LINE Messaging API platform. This endpoint processes incoming messages, translates them to the configured target language using Google Cloud Translation API v2 when available (falling back to Google Gemini), and sends the translated text back to the user.
+Receives webhook events from the LINE Messaging API platform. This endpoint processes incoming messages, translates them to the configured target language using Google Gemini 3.5 Flash-Lite (free tier), and sends the translated text back to the user.
 
 #### Authentication
 The endpoint validates incoming requests using LINE's signature verification mechanism.
@@ -134,7 +134,7 @@ Invalid signature
    └─ Call translateText()
    ↓
 5. translateText() function:
-   ├─ Construct Gemini prompt
+   ├─ Build Gemini request (system instruction + user text)
    ├─ Call Gemini API with POST request
    ├─ Parse response and extract translated text
    └─ Return translation
@@ -197,10 +197,9 @@ Hello
 |----------------|----------|
 | Invalid webhook signature | Status: 401, Body: `"Invalid signature"` |
 | JSON parsing error | Status: 500, Body: `{ "message": "Error details" }` |
-| Google Translate daily limit reached | Status: 200 (webhook validated), Bot replies: "⚠️ Daily translation limit reached. Please try again tomorrow!" |
 | Gemini API key missing | Status: 200 (webhook validated), Bot replies: "Translation service is currently unavailable." |
-| Gemini API unreachable | Status: 200 (webhook validated), Bot replies: "Sorry, I couldn't translate that." |
-| Gemini API quota exceeded | Status: 200 (webhook validated), Bot replies: "Sorry, I couldn't translate that." |
+| Gemini API unreachable or other API error | Status: 200 (webhook validated), Bot replies: "Sorry, an error occurred." |
+| Gemini free-tier quota exceeded (HTTP 429) | Status: 200 (webhook validated), Bot replies: "⚠️ Daily translation limit reached. Please try again tomorrow!" |
 | LINE API call fails | Status: 200 (webhook validated), Error logged: "Failed to send reply message" |
 
 #### Rate Limiting
@@ -307,64 +306,21 @@ The router can be extended with additional procedures for:
 
 ### Translation Prompt
 
-The bot uses the following prompt structure for Gemini API:
+The bot sends this as the Gemini **system instruction**, and the user's message as the user content (so the message text can't override the instructions):
 
 ```
-Translate the following text into English. Provide only the translated text, without any additional explanations or context:
-
-"{user_message}"
+You are a translator. Translate the user's message into English. Reply with only the translation, no explanations. If it is already in English, return it unchanged.
 ```
 
-**Example**:
+**Example user message**:
 ```
-Translate the following text into English. Provide only the translated text, without any additional explanations or context:
-
-"Hola, ¿cómo estás?"
+Hola, ¿cómo estás?
 ```
 
 **Expected Response**:
 ```
 Hello, how are you?
 ```
-
-### Google Cloud Translation API Integration
-
-**API Endpoint**:
-```
-https://translation.googleapis.com/language/translate/v2
-```
-
-**Method**: `POST`
-
-**Authentication**: Query parameter `key={GOOGLE_TRANSLATE_API_KEY}`
-
-**Request Format**:
-```json
-{
-  "q": "<text to translate>",
-  "target": "<iso-639-1 language code>",
-  "format": "text"
-}
-```
-
-**Response Format**:
-```json
-{
-  "data": {
-    "translations": [
-      {
-        "translatedText": "<translated_text>"
-      }
-    ]
-  }
-}
-```
-
-**Daily Limit Handling**:
-- HTTP `403` responses with `dailyLimitExceeded` reason return the friendly message `⚠️ Daily translation limit reached. Please try again tomorrow!`
-- All other errors are logged and return `Sorry, an error occurred.` to the user.
-
----
 
 ### Gemini API Integration
 
@@ -373,26 +329,20 @@ https://translation.googleapis.com/language/translate/v2
 https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent
 ```
 
-**Default Model**: `gemini-1.5-flash-latest`
+**Default Model**: `gemini-3.5-flash-lite`
 
-**Configure Model**: Set the `GEMINI_MODEL` environment variable to override the default (for example, `gemini-1.5-pro-latest`).
+**Configure Model**: Set the `GEMINI_MODEL` environment variable to override the default (for example, `gemini-3.5-flash`).
 
 **Method**: `POST`
 
-**Authentication**: Query parameter `key={GEMINI_API_KEY}`
+**Authentication**: Header `x-goog-api-key: {GEMINI_API_KEY}`
 
 **Request Format**:
 ```json
 {
+  "systemInstruction": { "parts": [{ "text": "<translator instruction>" }] },
   "contents": [
-    {
-      "role": "user",
-      "parts": [
-        {
-          "text": "<translation_prompt>"
-        }
-      ]
-    }
+    { "role": "user", "parts": [{ "text": "<user message>" }] }
   ]
 }
 ```
@@ -525,7 +475,7 @@ curl -X POST http://localhost:3000/line-webhook \
 
 ### Current Status
 - **No rate limiting**: Bot accepts all requests
-- **Gemini API**: Subject to Google Cloud quotas
+- **Gemini API**: Subject to Gemini free-tier rate limits
 
 ### Recommendations for Production
 
@@ -626,10 +576,10 @@ time curl -X POST http://localhost:3000/line-webhook \
 A: Typically 500ms-2000ms depending on Gemini API latency.
 
 **Q: Can I translate to languages other than English?**
-A: Yes! Edit the `targetLanguage` variable in `translateText()` function.
+A: Yes! Set the `TRANSLATE_TARGET_LANGUAGE_NAME` environment variable (e.g. `Japanese`).
 
 **Q: What happens if Gemini API is down?**
-A: User receives: "Sorry, I couldn't translate that."
+A: User receives: "Sorry, an error occurred."
 
 **Q: Can the bot handle media messages?**
 A: Currently only text messages. Images, videos, etc. are ignored.
@@ -642,4 +592,4 @@ A: Not currently. Add a database (MongoDB, PostgreSQL) and extend tRPC router.
 
 ---
 
-**Last Updated**: January 2026
+**Last Updated**: December 2026

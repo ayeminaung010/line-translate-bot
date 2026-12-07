@@ -11,9 +11,7 @@ const config = {
   channelAccessToken: process.env.LINE_CHANNEL_ACCESS_TOKEN || '',
   channelSecret: process.env.LINE_CHANNEL_SECRET || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
-  geminiModel: process.env.GEMINI_MODEL || 'gemini-1.5-flash-latest',
-  googleTranslateApiKey: process.env.GOOGLE_TRANSLATE_API_KEY || '',
-  translateTargetLanguageCode: process.env.TRANSLATE_TARGET_LANGUAGE_CODE || 'en',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   translateTargetLanguageName: process.env.TRANSLATE_TARGET_LANGUAGE_NAME || 'English',
 };
 
@@ -24,103 +22,52 @@ const client = new messagingApi.MessagingApiClient({
   channelAccessToken: config.channelAccessToken,
 });
 
-// --- 2. Translation Function ---
-// This new function calls the Gemini API to translate text.
+// --- 2. Translation Function (Gemini API, free tier key from Google AI Studio) ---
 async function translateText(text: string): Promise<string> {
-  // For now, we'll translate any incoming text to English.
-  const prompt = `Translate the following text into ${config.translateTargetLanguageName}. Provide only the translated text, without any additional explanations or context:\n\n"${text}"`;
-
-  if (config.googleTranslateApiKey) {
-    const translateUrl = `https://translation.googleapis.com/language/translate/v2?key=${config.googleTranslateApiKey}`;
-
-    try {
-      const response = await fetch(translateUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          q: text,
-          target: config.translateTargetLanguageCode,
-          format: 'text',
-        }),
-      });
-
-      const payload = await response.json();
-
-      if (!response.ok) {
-        const errorInfo = payload?.error;
-        const errorMessage: string = errorInfo?.message || response.statusText;
-        const errorReason: string | undefined = errorInfo?.errors?.[0]?.reason;
-        const reachedDailyLimit =
-          response.status === 403 ||
-          errorReason === 'dailyLimitExceeded' ||
-          (errorMessage && errorMessage.toLowerCase().includes('daily limit exceeded'));
-
-        if (reachedDailyLimit) {
-          console.warn('Google Translate daily limit reached.', errorInfo);
-          return DAILY_LIMIT_MESSAGE;
-        }
-
-        console.error('Google Translate API error:', errorInfo || {
-          status: response.status,
-          statusText: response.statusText,
-          body: payload,
-        });
-        return GENERIC_ERROR_MESSAGE;
-      }
-
-      const translated = payload?.data?.translations?.[0]?.translatedText;
-
-      if (translated) {
-        return translated;
-      }
-
-      console.warn('Google Translate API returned no translation for input.', {
-        value: text,
-        payload,
-      });
-      return GENERIC_ERROR_MESSAGE;
-    } catch (error) {
-      console.error('Google Translate API call failed:', error);
-      return GENERIC_ERROR_MESSAGE;
-    }
-  }
-
   if (!config.geminiApiKey) {
-    console.error("Gemini API key is not configured.");
+    console.error("GEMINI_API_KEY is not configured.");
     return "Translation service is currently unavailable.";
   }
 
-  const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent?key=${config.geminiApiKey}`;
+  const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent`;
 
   try {
     const response = await fetch(apiUrl, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      // Key in a header, not the URL, so it never ends up in request logs.
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiApiKey },
       body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }]
+        // Instructions live in the system prompt so user text can't override them.
+        systemInstruction: {
+          parts: [{
+            text: `You are a translator. Translate the user's message into ${config.translateTargetLanguageName}. Reply with only the translation, no explanations. If it is already in ${config.translateTargetLanguageName}, return it unchanged.`,
+          }],
+        },
+        contents: [{ role: "user", parts: [{ text }] }],
       }),
     });
 
     if (!response.ok) {
       const errorBody = await response.text();
+      // 429 = free tier quota (per-minute or per-day) used up.
+      if (response.status === 429) {
+        console.warn("Gemini API quota reached:", errorBody);
+        return DAILY_LIMIT_MESSAGE;
+      }
       console.error("Gemini API responded with an error:", {
         status: response.status,
         statusText: response.statusText,
         body: errorBody,
       });
-      throw new Error(`Gemini API error: ${response.statusText}`);
+      return GENERIC_ERROR_MESSAGE;
     }
 
     const result = await response.json();
     const translated = result.candidates?.[0]?.content?.parts?.[0]?.text;
 
-    if (translated) {
-      return translated.trim();
-    } else {
-      return "Sorry, I couldn't translate that.";
-    }
+    return translated ? translated.trim() : "Sorry, I couldn't translate that.";
   } catch (error) {
-    console.error("Translation API call failed:", error);
+    console.error("Gemini API call failed:", error);
     return GENERIC_ERROR_MESSAGE;
   }
 }
