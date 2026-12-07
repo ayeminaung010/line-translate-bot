@@ -4,7 +4,8 @@ import {
   validateSignature,
   WebhookEvent,
 } from '@line/bot-sdk';
-import { NextRequest, NextResponse } from 'next/server';
+import { after, NextRequest, NextResponse } from 'next/server';
+import { geminiText } from '@/lib/gemini';
 
 // --- 1. Configuration ---
 const config = {
@@ -63,9 +64,13 @@ async function translateText(text: string): Promise<string> {
     }
 
     const result = await response.json();
-    const translated = result.candidates?.[0]?.content?.parts?.[0]?.text;
+    const finishReason = result.candidates?.[0]?.finishReason;
+    if (finishReason && finishReason !== 'STOP') {
+      console.warn('Gemini finished early:', finishReason);
+    }
+    const translated = geminiText(result);
 
-    return translated ? translated.trim() : "Sorry, I couldn't translate that.";
+    return translated || "Sorry, I couldn't translate that.";
   } catch (error) {
     console.error("Gemini API call failed:", error);
     return GENERIC_ERROR_MESSAGE;
@@ -86,8 +91,9 @@ export async function POST(req: NextRequest) {
 
     const events: WebhookEvent[] = JSON.parse(body).events;
 
+    // LINE times out after 2s, so answer now and translate in the background.
     if (events && events.length > 0) {
-      await Promise.all(events.map(handleEvent));
+      after(() => Promise.all(events.map(handleEvent)));
     }
 
     return NextResponse.json({ success: true });
@@ -118,7 +124,7 @@ const handleEvent = async (event: WebhookEvent): Promise<messagingApi.ReplyMessa
 
   const replyMessage: TextMessage = {
     type: 'text',
-    text: translatedText,
+    text: translatedText.slice(0, 5000), // LINE rejects text messages over 5000 characters
   };
 
   try {
